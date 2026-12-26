@@ -24,3 +24,13 @@ cp .env.example .env   # then fill in your own values
 | `WEBHOOK_URL` | `https://example.com/webhook` | Where a closed complaint is sent |
 | `WEBHOOK_TIMEOUT_SECONDS` | `5` | How long to wait for the webhook call |
 | `LOG_LEVEL` | `INFO` | Logging level (`DEBUG`, `INFO`, `WARNING`, `ERROR`) |
+
+The app stops at startup with a clear error if a setting is missing or invalid.
+
+## Run
+From the project root:
+```bash
+uv run uvicorn app.main:app --reload
+```
+- API docs (Swagger UI): http://127.0.0.1:8000/docs
+- `--reload` restarts the server when a file changes (development only). Stop with `Ctrl + C`.

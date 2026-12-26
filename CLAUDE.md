@@ -24,6 +24,8 @@ Add every new rule we agree on here right away, with its date.
 - 2026-12-19: Explain and navigate in **small sections**. Move on only when Amr says it is clear.
 - 2026-12-19: Roadmap phases and progress are read **directly from the roadmap PDF**; never copied into the repo.
 - 2026-12-19: Every step and part we do is documented in `docs/JOURNAL.md` right after Amr confirms it (see that file for the format).
+- 2026-12-26: **Git:** Claude may run `git add`, `commit` and `push` for Amr, but only after asking and getting his OK each time (show the files and the commit message first; check `.env` and `.vscode/` are not staged).
+- 2026-12-26: **Syntax mistakes:** when Amr's code has a pure syntax mistake (indentation, brackets, commas, wrong name/case, import path), write the corrected lines in the chat; Amr copies them into the editor himself. Logic and design problems still get hints first, not the answer. Claude still never edits project code.
 - 2026-12-19: Keep `README.md` up to date: whenever a step changes how to set up, run, test or call the app (new command, endpoint, `.env` setting), update the README in the same step.
 
 ## Context files (read when needed)

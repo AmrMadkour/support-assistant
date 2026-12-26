@@ -66,3 +66,64 @@ Format per part: **What** (done), **Why**, **Commands/files**, **C# comparison**
   - No `.env.dev` / `.env.prd`: only `.env` is ignored, so those would be committed with real values. In Python, test/prod values come from the server's environment variables (deployment, Docker, cloud), not from files in the repo; `.env` is local only.
   - Format: exactly `KEY=value`, no spaces around `=` (breaks `source .env` in the shell), no empty placeholders (a timeout of `0` would fail every call if copied), newline at the end of the file.
   - VS Code nesting (`.env.example` shown under `.env`): `explorer.fileNesting.enabled` plus patterns in User Settings (JSON); display only, the files stay separate.
+
+### 1h. First commit (done)
+- **What:** first local commit on `main` (19 files). Checked: `.env`, `.venv/`, `.DS_Store` not tracked.
+- **Commands:** `git add .`, `git status` (check what is staged before committing), `git commit -m "Set up project with uv, folders and settings template"`
+- **Why commit before GitHub:** git works locally first (`.git/` was created by `uv init`); GitHub is only a remote copy we push to.
+- **What `uv.lock` is:** exact versions (plus hashes) of all 52 installed packages, incl. indirect ones. `pyproject.toml` holds ranges (`>=`); the lock makes every machine and CI install the same. Never edited by hand; goes into git. Like `packages.lock.json` / `package-lock.json`.
+- **Notes:** the commit first used the global (work) email. Fixed for this repo only: `git config user.email "<personal email>"` (no `--global`), then `git commit --amend --reset-author --no-edit` (safe because nothing was pushed). The email in commits becomes public on GitHub; GitHub's noreply address avoids that.
+
+### 1i. Create the GitHub repo and push (done)
+- **What:** public repo https://github.com/AmrMadkour/support-assistant on the personal account; `main` pushed and tracking `origin/main`.
+- **Command:** `gh repo create AmrMadkour/support-assistant --public --source=. --remote=origin --push`, then `git remote -v` to check.
+- **Why:** remote backup, and the repo is part of the portfolio (roadmap: every project on GitHub with a README).
+- **Notes:** the `gh` account is also a member of the SkillsTown GitHub org, so the owner is written explicitly (`AmrMadkour/...`) to make sure it is created on the personal account. Work repos are on Azure DevOps and are not touched by `gh`. New personal repos start with the global (work) email again; set `user.email` per repo (or a per-folder `includeIf` in the global git config).
+
+## Step 2: Config, logging, main
+
+### 2a. `app/config.py` with Pydantic Settings (done)
+- **What:** one `Settings(BaseSettings)` class with a typed field per `.env` key, plus one module-level instance `settings = Settings()` that other files import (`from app.config import settings`).
+- **Why:** settings are read, converted and validated **once at startup**; a missing or bad value stops the app right away with a clear error instead of failing later in a webhook call. One place to add or rename a setting. Like `IOptions<T>` bound from appsettings, registered once.
+- **How it works:** field `webhook_url` is filled from `WEBHOOK_URL` (case ignored). Real environment variables win over `.env` (that is how test/prod give their values).
+- **`model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")`:** `BaseSettings` reads only real env vars by default; this line makes it also read `.env` (like `AddJsonFile(...)`). `model_config` is a reserved Pydantic name for class configuration, not a setting. Proven: without it, a clean terminal gives 3x `Field required`.
+- **Types chosen:**
+  - `HttpUrl` (from `pydantic`): rejects `hello` at startup ("Input should be a valid URL"). Like `Uri` / `[Url]` instead of `string`.
+  - `int` for the timeout: `"5"` becomes `5`.
+  - `Literal["DEBUG", "INFO", "WARNING", "ERROR"]` (from `typing`): only those exact values; `DEBUGE` is rejected. Like an `enum` instead of a `string`.
+- **Python syntax learned (mistakes fixed on the way):**
+  - Names are case-sensitive (`BaseSettings`, not `basesetting`); classes are PascalCase.
+  - No `{ }`, no commas between fields: a block starts with `:` and its lines are indented 4 spaces; the first line without indent ends the block. So `settings = Settings()` must have no indent (inside the class, `Settings` does not exist yet -> `NameError`).
+  - Fields are only declared (`name: type`), never read by hand; each field once (`log_level: log_level` points the field at itself -> "not fully defined").
+  - PEP 8: 2 blank lines around top-level classes, spaces around `=`, no whitespace-only lines, newline at end of file. VS Code "Toggle Render Whitespace" shows stray spaces.
+- **Reading a traceback:** bottom line first (error type + message), then the frame in **your** file (`app/config.py, line N`); skip frames inside `.venv/.../site-packages/` (library internals). For a `SyntaxError`, also check the line before.
+- **Tools:**
+  - Run: `uv run python -m app.config` (module form; use it once files import from `app`) or `uv run app/config.py`. No output = loaded fine.
+  - Try values: `uv run python -c "from app.config import settings; print(settings)"`.
+  - Comment a line: `#` or `Cmd + /`.
+  - Autocomplete and red underlines: Pylance, after **Python: Select Interpreter** -> `./.venv`; new VS Code terminals then activate `.venv` (`which python` to check). `uv run` never needs activation.
+- **Gotcha:** VS Code loads `.env` into terminals (`python.terminal.useEnvFile` in `.vscode/settings.json`) and into the Interactive Window kernel (`python.envFile`, default). Inside VS Code the values always exist, so "does it read `.env`" can only be tested in a clean terminal (`env -u WEBHOOK_URL -u WEBHOOK_TIMEOUT_SECONDS -u LOG_LEVEL uv run ...`). The setting only affects newly opened terminals. `.vscode/` is now in `.gitignore`.
+- **Do not leave `print(settings)` in `config.py`:** it runs on every import and prints the settings (URLs, later secrets) on every start.
+- **`pydantic` added directly** (`uv add pydantic`): it was already installed through `fastapi` and `pydantic-settings` (see `uv tree`), but our code imports it (`HttpUrl`), so it is listed directly. Rule: if your code imports a package, list it in `pyproject.toml`. Like adding a direct `PackageReference` instead of relying on a transitive one.
+
+### 2b. Logging setup (done, in `app/main.py` for now)
+- **What:** `logging.basicConfig(level=settings.log_level, format="%(asctime)s %(levelname)s %(name)s: %(message)s")`, then `logger = logging.getLogger(__name__)` and `logger.info(...)`. Output: `2026-12-26 07:00:37,446 INFO __main__: hello python`.
+- **Why:** see what happens (ticket events, webhook success/failure) without a debugger. Roadmap item 1.7 (logging).
+- **How it maps to .NET:** `basicConfig` once at startup = `builder.Logging.AddConsole().SetMinimumLevel(...)`; `getLogger(__name__)` per file = `ILogger<T>` (the name shows which module logged); `logger.info("Ticket %s closed", id)` = `LogInformation("Ticket {Id} closed", id)`.
+- **Notes:**
+  - `logging` is standard library: `import logging`, nothing to install.
+  - Logs go to the console (stderr), not a file. Backends log to the console and let the environment (Docker, Azure, App Insights) collect them.
+  - The level is a minimum: `DEBUG < INFO < WARNING < ERROR`. `DEBUG` shows info lines too; `WARNING` hides them.
+  - `basicConfig` takes settings (`level=`, `format=`), not a message.
+  - Use `logger.info`, not `logging.info`: the latter uses the global root logger (`INFO:root:...`) and loses the module name.
+  - The logger name is `__main__` when a file is started directly (`-m`); under uvicorn it will be `app.main`.
+  - **Imports are always the full path from the project root** (`from app.config import settings`), and the app is always run from the root (`uv run python -m app.main`, later `uv run uvicorn app.main:app`). `from config import ...` only works when started from inside `app/` (Run button / Interactive Window), and then `.env` is not found either.
+  - Import order (PEP 8): standard library, blank line, packages, blank line, our own code.
+
+### 2c. `app/main.py` becomes the FastAPI app (done)
+- **What:** logging setup and the startup log line moved to the top level of `main.py`; `app = FastAPI(title="Support Assistant")`; `main()` and `if __name__ == "__main__":` removed.
+- **Command:** `uv run uvicorn app.main:app --reload`, then http://127.0.0.1:8000/docs. `Ctrl + C` stops it.
+- **Why no `main()`:** uvicorn does not call a function; it **imports** `app/main.py` and serves the object named `app` (`app.main:app` = file `app/main.py`, object `app`). So startup code must run at import time, at the top level. `main.py` = `Program.cs`; uvicorn = `app.Run()` + Kestrel.
+- **Swagger:** FastAPI generates the OpenAPI spec from routes and Pydantic schemas (`/openapi.json`) and serves Swagger UI at `/docs` and ReDoc at `/redoc`. No extra package (unlike Swashbuckle). Empty (`"paths": {}`) until endpoints exist.
+- **FastAPI vs httpx:** FastAPI is the **server** side (receives our endpoints' calls, like ASP.NET Core controllers); httpx is the **client** side (we call the webhook, like `HttpClient`).
+- **Notes:** `--reload` restarts on every save (like `dotnet watch`). Moving code out of a function means removing its indentation too (`IndentationError: unexpected indent`). Under uvicorn the logger name is `app.main`.
