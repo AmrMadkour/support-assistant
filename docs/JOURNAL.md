@@ -127,3 +127,28 @@ Format per part: **What** (done), **Why**, **Commands/files**, **C# comparison**
 - **Swagger:** FastAPI generates the OpenAPI spec from routes and Pydantic schemas (`/openapi.json`) and serves Swagger UI at `/docs` and ReDoc at `/redoc`. No extra package (unlike Swashbuckle). Empty (`"paths": {}`) until endpoints exist.
 - **FastAPI vs httpx:** FastAPI is the **server** side (receives our endpoints' calls, like ASP.NET Core controllers); httpx is the **client** side (we call the webhook, like `HttpClient`).
 - **Notes:** `--reload` restarts on every save (like `dotnet watch`). Moving code out of a function means removing its indentation too (`IndentationError: unexpected indent`). Under uvicorn the logger name is `app.main`.
+
+### Step 2 closed (2026-12-26)
+- Committed and pushed: `Add settings, logging and FastAPI app`.
+- New working agreements: Claude may commit/push after Amr's OK each time, with **no Claude attribution** in commit messages (the first pushed Step 2 commit has a `Co-Authored-By: Claude` line, which is why GitHub lists Claude as a contributor; left as is). Pure syntax mistakes: Claude writes the corrected lines in chat, Amr pastes them.
+
+## Step 3: Schemas
+
+### 3a. Ticket enums (done)
+- **What:** `TicketType` (`question`, `complaint`) and `TicketStatus` (`open`, `in_progress`, `closed`, `cancelled`) in `app/schemas/ticket.py`, both `StrEnum`.
+- **Why:** only valid values get in (no `"Closed"` / `"done"` breaking the transition rules later); Swagger shows them as a dropdown.
+- **C# comparison:** like `enum TicketStatus`, but the JSON carries the string (`"in_progress"`), not a number. A `StrEnum` member **is** its string: `TicketStatus.IN_PROGRESS == "in_progress"` is `True`.
+- **Notes:** member names UPPER_CASE, values lowercase; 2 truly empty lines between top-level classes.
+
+### 3b. Ticket request/response schemas (done)
+- **What:** `TicketCreate` (`message`, `type`), `TicketStatusUpdate` (`status`), `TicketResponse` (`id`, `message`, `type`, `status`, `created_at`), all `BaseModel`.
+- **Why separate schemas:** the client must not send `id` or `status` (server sets the id; every new ticket starts `open`; otherwise a client could create an already-`closed` ticket and skip the rules). Like `CreateTicketRequest` vs `TicketDto` in C#.
+- **Decision:** 5 fields only; no customer email for now (nothing uses it, personal data, easy to add later). Recorded in `PLAN.md` "Decisions made".
+- **Validation on `message`:** `model_config = ConfigDict(str_strip_whitespace=True)` trims strings before validation, and `Field(min_length=1)` rejects empty text. Result: `""` and `"   "` rejected (422 later), `"  broken  "` stored as `"broken"`. Like `[Required]` + `[MinLength(1)]` with a trim first. `TicketResponse` does not need it (built from already-validated data).
+- **Tested:** bad type `"bug"` rejected; extra fields sent by the client (`status`, `id`) are **ignored** by Pydantic by default, so they cannot be set.
+- **Notes (syntax):** `from datetime import datetime` imports the class (`import datetime` would need `datetime.datetime`); a field always needs a type (`created_at:` alone is a `SyntaxError`); 4-space indent, space after `:`.
+
+### 3c. Chat schemas (done)
+- **What:** `app/schemas/chat.py`: `ChatRequest` (`message`, same strip + `min_length=1` rule as `TicketCreate`) and `ChatResponse` (`reply: str`, `ticket_id: int | None = None`).
+- **Decision:** the chat response returns the new ticket's id when the chat created one (`None` when a rule answered), so the caller (and tests) can refer to it. Recorded in `PLAN.md`.
+- **Why `int | None = None`:** `int | None` = "a number or nothing" (like `int?` in C#); `= None` makes the field optional. Without a default Pydantic still **requires** the field even if `None` is allowed (`ticket_id: int` gave `Field required` for a rule answer).
