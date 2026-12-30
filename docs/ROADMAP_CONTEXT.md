@@ -27,6 +27,7 @@ Amr is a senior software engineer (C#/.NET). His goal: within a few months becom
 
 ## How this project may grow (ideas only, nothing to build now)
 - Phase 4: LLM fallback when no keyword rule matches (swap behind `ChatService`).
+- Phase 4 and later: escalation. Keep the conversation history, so a `question` ticket the bot could not help with can become a `complaint` (needs chat memory and a way to change a ticket's type). In Phase 1 each message is handled alone and the type is fixed at creation.
 - Phases 5 and 6: answers from shop FAQ/policy documents via RAG.
 - Phase 7: ticket actions as tools (create ticket, check status).
 - Phase 12: evals and guardrails on the chat. Phase 14: Docker, CI, cloud deploy.

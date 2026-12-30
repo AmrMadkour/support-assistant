@@ -178,3 +178,24 @@ Format per part: **What** (done), **Why**, **Commands/files**, **C# comparison**
 - **C# comparison:** `@pytest.fixture def repo()` builds a fresh repository for each test that has a `repo` parameter (like an xUnit test class constructor: no shared state); a plain `assert x == y` replaces `Assert.Equal` (pytest shows both values on failure); `# Arrange / # Act / # Assert` comments as in C#.
 - **Command:** `uv run pytest -v`. Result: 7 passed.
 - **Notes:** the first run showed `collected 0 items` because the file was not saved yet; pytest reads the file from disk. README got a **Test** section.
+
+## Step 5: Ticket service
+
+### 5a. What the service does (done)
+- **What:** the rules layer between router (HTTP) and repository (storage), like a C# `TicketService` with `ITicketRepository` injected. Two jobs: the status transition rules (open -> in_progress/cancelled; in_progress -> closed/cancelled; closed and cancelled are final) and deciding when the webhook fires (only a `complaint` becoming `closed`).
+- **Two services, not one:** `ChatService` (step 7) reads the message, checks keyword rules and picks the type; `TicketService` creates, fetches and changes tickets and does not know the chat exists. A rule match creates no ticket; with no match, the type is `complaint` only when the message has complaint words, else `question`. The type is fixed at creation (escalation is a later-phase idea, noted in `docs/ROADMAP_CONTEXT.md`).
+- **Why complaint + closed only:** a resolved complaint is what the CRM/Slack cares about (refund, follow-up); questions are routine noise; `cancelled` is not resolved; `closed` is final, so it fires once.
+
+### 5b. `app/services/ticket_service.py` (done)
+- **Working agreement changed (2026-12-30):** Amr explains the design, Claude reviews it, then Claude writes the code directly in the files (no more copy-paste). Saved in `CLAUDE.md`.
+- **Amr's design (reviewed):** create takes message + type; update takes id + new status, looks the ticket up first, then checks the 4 transition rules. Fixed in review: the empty-message check already lives in the schema (step 3); keyword rules belong to the chat (step 7), and a dict key cannot be a list (use a tuple); added get one, list all, typed errors and the webhook check.
+- **Decisions:** custom exceptions `TicketNotFoundError` (404) and `InvalidStatusTransitionError` (409 Conflict); rules as `dict[TicketStatus, set[TicketStatus]]`; same-to-same not allowed. Recorded in `PLAN.md`.
+- **What:** `ALLOWED_TRANSITIONS` constant; the 2 exceptions; `should_send_webhook(ticket)` (a separate function so it can be tested alone; step 8 adds the real httpx call where it only logs now); `TicketService(repository)` with `create`, `get`, `list_all`, `change_status`.
+- **C# comparison:** `class X(Exception)` = `class XException : Exception`; `super().__init__(msg)` = `: base(msg)`; `raise` = `throw`; `f"..."` = `$"..."`; constructor injection as in C#; UPPER_CASE module constant = `static readonly`; `set()` is an empty set (`{}` is an empty dict); `logger.info("... %s", x)` = `LogInformation("{Id}", id)`.
+- **Tried:** a complaint going open -> in_progress -> closed logs each change and "complaint closed, webhook due"; closed -> open raises `InvalidStatusTransitionError`; id 99 raises `TicketNotFoundError`. Existing 7 tests still pass.
+
+### 5c. Service tests (done)
+- **What:** `tests/test_ticket_service.py`, 6 test functions = 15 runs: each allowed transition saves (4); each forbidden one raises `InvalidStatusTransitionError` (5: open->closed, open->open, in_progress->open, closed->open, cancelled->in_progress); `get` and `change_status` raise `TicketNotFoundError` for an unknown id; `should_send_webhook` is True for a closed complaint and False for a closed question, a cancelled complaint and an in_progress complaint. Left out: `create` and `list_all` (pass-through, repository already tested).
+- **C# comparison:** `@pytest.mark.parametrize(("a", "b"), [(...), (...)])` = `[Theory]` + `[InlineData]` (one function, one run per row, each row shown by name); `with pytest.raises(X):` = `Assert.Throws<X>(...)`.
+- **Helpers:** `create_ticket_in_status` walks a new ticket through allowed steps to reach a status (uses only the public service, no reaching into storage); `make_ticket` builds a `TicketResponse` directly for the pure `should_send_webhook` function.
+- **Result:** 15 passed; whole suite 22 passed.
