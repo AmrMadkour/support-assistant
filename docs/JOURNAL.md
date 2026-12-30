@@ -152,3 +152,29 @@ Format per part: **What** (done), **Why**, **Commands/files**, **C# comparison**
 - **What:** `app/schemas/chat.py`: `ChatRequest` (`message`, same strip + `min_length=1` rule as `TicketCreate`) and `ChatResponse` (`reply: str`, `ticket_id: int | None = None`).
 - **Decision:** the chat response returns the new ticket's id when the chat created one (`None` when a rule answered), so the caller (and tests) can refer to it. Recorded in `PLAN.md`.
 - **Why `int | None = None`:** `int | None` = "a number or nothing" (like `int?` in C#); `= None` makes the field optional. Without a default Pydantic still **requires** the field even if `None` is allowed (`ticket_id: int` gave `Field required` for a rule answer).
+
+## Step 4: Ticket repository
+
+### 4a. Why a repository (done)
+- **What:** one class, `TicketRepository`, is the only place that knows where tickets are stored (an in-memory `dict` for now; tickets are lost on restart, fine for Phase 1).
+- **Why:** the service and routers never touch the storage. When a real database comes, only this file changes. Like `ITicketRepository` / `TicketRepository` in C#.
+- **Not here:** status transition rules and the webhook belong in the service (Step 5). The repository only stores and fetches.
+
+### 4b. `app/repositories/ticket_repository.py` (done)
+- **What:** `_tickets: dict[int, TicketResponse]` and `_next_id = 1` set in `__init__`; methods `create`, `get`, `list_all`, `update_status`.
+- **Behaviour:** `create` sets `id` (from `_next_id`, like an identity column), `status=open` and `created_at=datetime.now(UTC)`; `get` and `update_status` return `None` for an unknown id; `update_status` stores a changed copy (`model_copy(update={"status": ...})`).
+- **C# comparison:** `__init__` = constructor, `self` = `this`, `_name` = private by convention, `dict[int, T]` = `Dictionary<int, T>`, `list(d.values())` = `d.Values.ToList()`, `x += 1` (no `++`), `is None` = `== null`, `model_copy(update=...)` = `record with { ... }`.
+- **Tested:** two creates give ids 1 and 2 with status `open` and a UTC time; `get(2)` finds it, `get(99)` is `None`; `list_all` gives both; `update_status(1, in_progress)` is stored; `update_status(99, ...)` is `None`.
+- **Notes (mistakes fixed):** a method with no indent is outside the class (a separate function, so `'TicketRepository' object has no attribute 'create'`); `list(self._tickets)` returns the **keys**, not the tickets (needs `.values()`); 4-space indents (method) and 8 (body); named `list_all` so it doesn't hide Python's built-in `list`. VS Code can shift indentation on paste: select all and paste the whole block, or use "Paste and keep original indentation".
+
+### 4c. pytest installed (done)
+- **Command:** `uv add --dev pytest` (dev group, like `ipykernel`: only for development, never shipped). `uv run pytest` with no tests says `no tests ran`, which proves it finds `tests/`.
+- **Decision (2026-12-30):** tests are written per layer while building it, not all in step 9 (recorded in `PLAN.md`). Step 9 fills the gaps.
+- **Ways to test Python, quickest to best:** interactive Python (`uv run python`, or the Interactive Window: quick, but lost and checked by eye); the running app + Swagger (whole flow, but manual); **pytest** (written once, reruns everything in a second after every change). Like xUnit/NUnit in C#.
+- **Trying a file directly:** a temporary `if __name__ == "__main__":` block at the bottom runs only when the file is started directly (`uv run python -m app.repositories.ticket_repository`), never on import. Remove it before committing.
+
+### 4d. Repository tests (done)
+- **What:** `tests/test_ticket_repository.py`, 7 tests, one behaviour each: first id is 1 and status `open`; second id is 2; `get` finds a known id; `get` gives `None` for an unknown id; `list_all` returns all; `update_status` saves the new status; `update_status` gives `None` for an unknown id. Left out on purpose: message validation (Pydantic, step 3) and the exact `created_at` time (fragile).
+- **C# comparison:** `@pytest.fixture def repo()` builds a fresh repository for each test that has a `repo` parameter (like an xUnit test class constructor: no shared state); a plain `assert x == y` replaces `Assert.Equal` (pytest shows both values on failure); `# Arrange / # Act / # Assert` comments as in C#.
+- **Command:** `uv run pytest -v`. Result: 7 passed.
+- **Notes:** the first run showed `collected 0 items` because the file was not saved yet; pytest reads the file from disk. README got a **Test** section.

@@ -34,3 +34,11 @@ uv run uvicorn app.main:app --reload
 ```
 - API docs (Swagger UI): http://127.0.0.1:8000/docs
 - `--reload` restarts the server when a file changes (development only). Stop with `Ctrl + C`.
+
+## Test
+From the project root:
+```bash
+uv run pytest        # run all tests
+uv run pytest -v     # list every test by name
+```
+Tests live in `tests/`; pytest finds files and functions that start with `test_`.
