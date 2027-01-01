@@ -199,3 +199,33 @@ Format per part: **What** (done), **Why**, **Commands/files**, **C# comparison**
 - **C# comparison:** `@pytest.mark.parametrize(("a", "b"), [(...), (...)])` = `[Theory]` + `[InlineData]` (one function, one run per row, each row shown by name); `with pytest.raises(X):` = `Assert.Throws<X>(...)`.
 - **Helpers:** `create_ticket_in_status` walks a new ticket through allowed steps to reach a status (uses only the public service, no reaching into storage); `make_ticket` builds a `TicketResponse` directly for the pure `should_send_webhook` function.
 - **Result:** 15 passed; whole suite 22 passed.
+
+## Step 6: Tickets router + error handling
+
+### 6a. What the router does (done)
+- **What:** the HTTP layer, like a C# controller: FastAPI validates the request (422 automatically), the route calls **one** service method, and the service's exceptions become HTTP codes. No rules in the router.
+- **Amr's design (reviewed):** id from the URL and body from the JSON: right; use the **path** (`/tickets/5`) because the id identifies the resource (query params are for filters). Fixed in review: the router does not **inherit** from `TicketService` (a router is not a service, it uses one: "has-a", not "is-a"), it gets it through dependency injection; errors map to codes through one exception handler per exception, not a `try/except` in every route.
+- **Trap:** the repository is in memory, so the app needs **one shared** service/repository (a new one per request would start empty). Like a singleton in C# DI.
+
+### 6b. Router, dependency and exception handlers (done, code by Claude)
+- **Files:** `app/dependencies.py` (the one shared `TicketService` and `get_ticket_service()`; a separate file because the chat router in step 7 needs the same instance), `app/routers/tickets.py` (4 routes), `app/main.py` (`app.include_router(tickets.router)` + 2 exception handlers).
+- **C# comparison:** `APIRouter(prefix="/tickets")` = a controller with `[Route("tickets")]`; `@router.get("/{ticket_id}")` = `[HttpGet("{id}")]`; `Annotated[TicketService, Depends(get_ticket_service)]` = constructor injection of a singleton (written once as `TicketServiceDep` and reused); `@app.exception_handler(TicketNotFoundError)` = an exception filter/middleware; `include_router` = `MapControllers()`.
+- **How FastAPI picks the source of a parameter:** named like `{ticket_id}` in the path -> from the URL (typed `int`, so `/tickets/abc` is 422); typed as a Pydantic model -> from the JSON body. The return type (`-> TicketResponse`) is the response schema shown in Swagger.
+- **Responses:** errors use FastAPI's own shape `{"detail": "..."}`; 201 for create (`status.HTTP_201_CREATED`). A rejected transition is logged as a warning.
+- **Tried (real server):** POST 201; GET list and one 200; GET 99 404; GET abc 422; PATCH open -> closed 409 "Cannot change status from open to closed"; open -> in_progress -> closed 200 and the log says "complaint closed, webhook due"; PATCH 99 404; message `"   "` 422. README got an **Endpoints** section.
+- **Why a router per area (Amr's question):** routes could sit straight on the app (`@app.get(...)` in `main.py`), but `main.py` would grow with every endpoint and mix startup with HTTP actions. One `APIRouter` per area (tickets now, chat in step 7) = one controller per resource; `main.py` only registers them, like `Program.cs` with `MapControllers()`.
+
+### 6c. Router tests (done, code by Claude)
+- **Working agreement (2027-01-01):** Claude writes the code; after each part Amr does a **control check** (explain back, predict, one small change himself) to prove he understands and controls it. Saved in `CLAUDE.md`.
+- **What:** `tests/test_tickets_router.py`, 8 tests of the HTTP mapping only (the rules are tested in the service): POST 201 with id and `open`; POST empty message 422; GET list returns the created tickets; GET one 200; GET unknown 404; PATCH allowed 200 with the new status; PATCH forbidden 409; PATCH unknown 404.
+- **C# comparison:** `TestClient(app)` calls the app in memory without a real server, like `WebApplicationFactory` + `HttpClient`; `app.dependency_overrides[get_ticket_service] = lambda: service` replaces the DI registration for the test (each test gets its own empty service); a fixture with `yield` runs setup before the test and cleanup after it (like constructor + `Dispose`).
+- **Result:** 8 passed; whole suite 30 passed.
+- **Notes:** one warning comes from the libraries, not our code: Starlette's `TestClient` says using `httpx` with it is deprecated and suggests `httpx2`. Harmless for now.
+
+#### Control check, Step 6 (2027-01-01)
+- **Explain back** (what breaks if `get_ticket_service()` built a new service each call): half right. Amr saw that a new object is made per request; the missing part was the effect: each new service has a new **empty** repository, so a POSTed ticket is gone on the next GET (404) and the list is always empty. The bug is lost data, not too many objects.
+- **Predict:** both codes right. (a) `{"status": "done"}` -> **422**, produced by Pydantic before the route runs (not a `TicketStatus` value). (b) `GET /tickets/0` -> **404**, produced by the service raising `TicketNotFoundError` and the handler in `main.py`. Lesson: the same kind of error can come from different layers; which layer answered tells you where to look.
+- **Small change by Amr:** wrote `test_change_status_returns_422_when_status_not_in_ticket_status` from the nearest test; passes. Fixed PEP 8 spacing (2 blank lines between top-level functions) himself.
+
+### Step 6 closed (2027-01-01)
+- 9 router tests; whole suite 31 passed. Committed and pushed: `Add tickets router with error handling and tests`.

@@ -35,6 +35,17 @@ uv run uvicorn app.main:app --reload
 - API docs (Swagger UI): http://127.0.0.1:8000/docs
 - `--reload` restarts the server when a file changes (development only). Stop with `Ctrl + C`.
 
+## Endpoints
+| Method | Path | What it does | Success | Errors |
+|---|---|---|---|---|
+| `POST` | `/tickets` | create a ticket (`message`, `type`: `question` or `complaint`); starts `open` | 201 | 422 bad body |
+| `GET` | `/tickets` | list all tickets | 200 | |
+| `GET` | `/tickets/{id}` | get one ticket | 200 | 404 not found |
+| `PATCH` | `/tickets/{id}/status` | change the status (`{"status": "..."}`) | 200 | 404 not found, 409 transition not allowed, 422 bad body |
+
+Allowed status changes: `open` -> `in_progress` or `cancelled`; `in_progress` -> `closed` or `cancelled`. `closed` and `cancelled` are final.
+Tickets are kept in memory, so they are lost when the app restarts.
+
 ## Test
 From the project root:
 ```bash
